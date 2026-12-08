@@ -6,4 +6,4 @@ Do not edit index.html here. Edit `src/content/privacy.ts` in the app project, r
 
 ## Admin page and gifts
 
-`admin/` is the GETAWAY admin page (https://abyssalabolitionist-creator.github.io/getaway-privacy/admin/). It sends Gold, Cash or days of Pro to one player ID or to everyone by adding entries to `gifts.json`, using a GitHub token that's kept in the browser. The app reads `gifts.json` when it opens and hands out each gift once. Without a token the page can't change anything.
+`admin/` is the GETAWAY admin page (https://abyssalabolitionist-creator.github.io/getaway-privacy/admin/). It sends Gold, Cash or days of Pro to one player ID or to everyone, and keeps the list of player IDs with developer access, all in `gifts.json` (`gifts` and `devs`), using a GitHub token that's kept in the browser. The app reads `gifts.json` when it opens and hands out each gift once. Without a token the page can't change anything.

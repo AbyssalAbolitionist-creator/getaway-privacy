@@ -49,7 +49,7 @@ a{color:var(--accent)}
 <main>
   <div>
     <h1>GETAWAY ADMIN</h1>
-    <p class="muted" style="margin:6px 0 0">Send Gold, Cash or Pro to a player, or to everyone. They get it the next time they open the app.</p>
+    <p class="muted" style="margin:6px 0 0">Send Gold, Cash or Pro to a player or to everyone, and choose who gets developer tools. Changes reach them the next time they open the app.</p>
   </div>
 
   <!-- First time: connect to GitHub -->
@@ -109,6 +109,17 @@ a{color:var(--accent)}
     <div id="list"></div>
   </section>
 
+  <!-- Developer access -->
+  <section class="card hide" id="devCard">
+    <h2>Developer access</h2>
+    <p class="muted" style="margin:0">Players on this list get Developer tools in their app's Settings: skip rest, open every heist, level up and add money. It turns on the next time they open the app, and off again if you remove them.</p>
+    <label>Player ID<input id="devId" class="id" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-1234"></label>
+    <label>Note for you <span class="muted" style="font-weight:400">(only on this phone)</span><input id="devNote" maxlength="80" placeholder="Me, my brother, a tester..."></label>
+    <button id="addDev">Give developer access</button>
+    <div class="status" id="devStatus" role="status"></div>
+    <div id="devList"></div>
+  </section>
+
   <section class="card hide" id="more">
     <h2>Looking someone up</h2>
     <p class="muted" style="margin:0">Saves live on each phone, so this page can't show a player's balance. Once real payments are on, the same Player ID is their customer ID in <a href="https://app.revenuecat.com" target="_blank" rel="noopener">RevenueCat</a>, which shows their purchases.</p>
@@ -130,7 +141,7 @@ a{color:var(--accent)}
   const fmt = (n) => Number(n).toLocaleString();
   let token = store.get('getaway-admin-token', '');
   let notes = store.get('getaway-admin-notes', {});
-  let gifts = [], sha = null, toAll = false, pending = null;
+  let gifts = [], devs = [], sha = null, toAll = false, pending = null;
 
   const show = (id, on) => $(id).classList.toggle('hide', !on);
   const status = (id, text, kind) => { const el = $(id); el.textContent = text; el.className = 'status' + (kind ? ' ' + kind : ''); };
@@ -141,30 +152,32 @@ a{color:var(--accent)}
 
   async function load() {
     const res = await fetch(`${API}?ref=main&t=${Date.now()}`, { headers: headers(), cache: 'no-store' });
-    if (res.status === 404) { gifts = []; sha = null; return; }
+    if (res.status === 404) { gifts = []; devs = []; sha = null; return; }
     if (res.status === 401 || res.status === 403) throw new Error('GitHub didn’t accept the token. Check that it can read and write getaway-privacy.');
     if (!res.ok) throw new Error(`GitHub answered ${res.status}. Try again.`);
     const body = await res.json();
     sha = body.sha;
     const data = JSON.parse(b64decode(body.content) || '{}');
     gifts = Array.isArray(data.gifts) ? data.gifts : [];
+    devs = Array.isArray(data.devs) ? data.devs.filter((x) => typeof x === 'string') : [];
   }
 
   async function save(next, message) {
-    const content = b64encode(JSON.stringify({ gifts: next }, null, 2) + '\n');
+    const content = b64encode(JSON.stringify({ gifts: next.gifts, devs: next.devs }, null, 2) + '\n');
     const res = await fetch(API, { method: 'PUT', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ message, content, branch: 'main', ...(sha ? { sha } : {}) }) });
     if (res.status === 409 || res.status === 422) return false; // changed elsewhere: reload and retry
     if (res.status === 401 || res.status === 403) throw new Error('GitHub didn’t accept the token for saving. It needs Contents: Read and write.');
     if (!res.ok) throw new Error(`Saving failed (GitHub ${res.status}). Try again.`);
     sha = (await res.json()).content.sha;
-    gifts = next;
+    gifts = next.gifts;
+    devs = next.devs;
     return true;
   }
 
   // Apply a change to the latest list, retrying once if someone else saved first.
   async function change(fn, message) {
     for (let i = 0; i < 2; i++) {
-      if (await save(fn(gifts), message)) return;
+      if (await save(fn({ gifts, devs }), message)) return;
       await load();
     }
     throw new Error('The gifts list kept changing. Refresh and try again.');
@@ -190,10 +203,10 @@ a{color:var(--accent)}
 
   async function start() {
     const on = !!token;
-    show('setup', !on); show('send', on); show('listCard', on); show('more', on);
+    show('setup', !on); show('send', on); show('listCard', on); show('devCard', on); show('more', on);
     if (!on) return;
     $('list').innerHTML = '<p class="muted" style="margin:0">Loading…</p>';
-    try { await load(); render(); }
+    try { await load(); render(); renderDevs(); }
     catch (e) { $('list').innerHTML = `<p class="status bad">${esc(e.message)}</p>`; }
   }
 
@@ -243,7 +256,7 @@ a{color:var(--accent)}
     const gift = pending, note = $('note').value.trim();
     $('doSend').disabled = true; status('sendStatus', 'Sending…');
     try {
-      await change((list) => [...list, gift], `Gift to ${gift.to === 'all' ? 'everyone' : gift.to}`);
+      await change((d) => ({ ...d, gifts: [...d.gifts, gift] }), `Gift to ${gift.to === 'all' ? 'everyone' : gift.to}`);
       if (note) { notes[gift.id] = note; store.set('getaway-admin-notes', notes); }
       ['gold', 'cash', 'pro', 'msg', 'note'].forEach((id) => ($(id).value = ''));
       if (!toAll) $('pid').value = '';
@@ -258,8 +271,40 @@ a{color:var(--accent)}
     if (!b) return;
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to cancel'; return; }
     const id = b.dataset.cancel; b.disabled = true;
-    try { await change((list) => list.filter((g) => g.id !== id), 'Cancel a gift'); delete notes[id]; store.set('getaway-admin-notes', notes); render(); }
+    try { await change((d) => ({ ...d, gifts: d.gifts.filter((g) => g.id !== id) }), 'Cancel a gift'); delete notes[id]; store.set('getaway-admin-notes', notes); render(); }
     catch (err) { b.disabled = false; b.textContent = 'Cancel'; status('sendStatus', err.message, 'bad'); }
+  });
+
+  function renderDevs() {
+    $('devList').innerHTML = devs.length ? devs.map((id) => `<div class="gift">
+        <div class="top"><span class="id" style="font-size:18px">${esc(id)}</span><button class="ghost" data-undev="${esc(id)}" style="min-height:36px;padding:6px 12px;flex:0 0 auto">Remove</button></div>
+        ${notes['dev:' + id] ? `<div class="muted">${esc(notes['dev:' + id])}</div>` : ''}
+      </div>`).join('') : '<p class="muted" style="margin:0">Nobody has developer access yet.</p>';
+  }
+  $('devId').addEventListener('input', (e) => { const c = cleanId(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; });
+  $('addDev').addEventListener('click', async () => {
+    const c = cleanId($('devId').value);
+    if (c.length !== 8) return status('devStatus', 'Player IDs are 8 letters and numbers, like ABCD-1234.', 'bad');
+    const id = c.slice(0, 4) + '-' + c.slice(4);
+    if (devs.includes(id)) return status('devStatus', 'They already have access.', 'bad');
+    const note = $('devNote').value.trim();
+    $('addDev').disabled = true; status('devStatus', 'Saving\u2026');
+    try {
+      await change((d) => ({ ...d, devs: [...d.devs.filter((x) => x !== id), id] }), `Developer access for ${id}`);
+      if (note) { notes['dev:' + id] = note; store.set('getaway-admin-notes', notes); }
+      $('devId').value = ''; $('devNote').value = '';
+      renderDevs();
+      status('devStatus', 'Done. It turns on the next time they open the app.', 'good');
+    } catch (e) { status('devStatus', e.message, 'bad'); }
+    $('addDev').disabled = false;
+  });
+  $('devList').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-undev]');
+    if (!b) return;
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again'; return; }
+    const id = b.dataset.undev; b.disabled = true;
+    try { await change((d) => ({ ...d, devs: d.devs.filter((x) => x !== id) }), `Remove developer access for ${id}`); delete notes['dev:' + id]; store.set('getaway-admin-notes', notes); renderDevs(); }
+    catch (err) { b.disabled = false; b.textContent = 'Remove'; status('devStatus', err.message, 'bad'); }
   });
 
   $('reload').addEventListener('click', start);
