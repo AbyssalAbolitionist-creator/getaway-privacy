@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>GETAWAY Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* GETAWAY admin: send Gold, Cash and Pro to players. Same night palette as the app. */
+:root{--bg:#0E0F12;--card:#17191E;--line:#2A2E36;--ink:#F2F3F5;--muted:#9AA0AA;--accent:#FFB020;--gold:#FFD24A;--pro:#B48CFF;--bad:#FF5A5F;--good:#63C46E}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 60px;display:grid;gap:16px}
+h1{font:400 40px/1 Anton,Impact,sans-serif;letter-spacing:1px;color:var(--accent);margin:8px 0 0}
+h2{font:700 18px/1.3 Inter,sans-serif;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;gap:12px}
+.muted{color:var(--muted);font-size:14px}
+label{display:grid;gap:6px;font-size:14px;font-weight:600}
+input,textarea{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:#0E0F12;border:1px solid var(--line);border-radius:12px;padding:12px}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.id{font:400 22px Anton,sans-serif;letter-spacing:2px;text-transform:uppercase}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1 1 120px}
+button{font:600 15px Inter,sans-serif;min-height:44px;border-radius:12px;border:0;padding:10px 14px;cursor:pointer;background:var(--accent);color:#16120A}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.chip{background:#22252C;color:var(--ink);min-height:38px;font-size:14px;flex:0 0 auto}
+button:disabled{opacity:.5;cursor:default}
+.seg{display:flex;background:#0E0F12;border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{flex:1;background:transparent;color:var(--muted)}
+.seg button[aria-pressed=true]{background:#2A2E36;color:var(--ink)}
+.status{font-size:14px;min-height:20px}
+.status.bad{color:var(--bad)}.status.good{color:var(--good)}
+.gift{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--line)}
+.gift:first-child{border-top:0;padding-top:0}
+.gift .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.amts{display:flex;gap:8px;flex-wrap:wrap;font-weight:700}
+.gold{color:var(--gold)}.cash{color:var(--good)}.pro{color:var(--pro)}
+.neg{color:var(--bad)}
+ol{margin:0;padding-left:20px;display:grid;gap:6px}
+a{color:var(--accent)}
+.hide{display:none!important}
+.confirm{background:#221B0B;border:1px solid #5A4413;border-radius:12px;padding:12px;display:grid;gap:10px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>GETAWAY ADMIN</h1>
+    <p class="muted" style="margin:6px 0 0">Send Gold, Cash or Pro to a player, or to everyone. They get it the next time they open the app.</p>
+  </div>
+
+  <!-- First time: connect to GitHub -->
+  <section class="card hide" id="setup">
+    <h2>Connect once</h2>
+    <p class="muted" style="margin:0">Gifts are saved to <b>gifts.json</b> in your getaway-privacy repo. This page needs a GitHub token that can only change that repo. It stays in this browser.</p>
+    <ol class="muted">
+      <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>.</li>
+      <li>Name it <b>GETAWAY admin</b>. Pick an expiration.</li>
+      <li>Repository access: <b>Only select repositories</b> → <b>getaway-privacy</b>.</li>
+      <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
+      <li>Generate it, copy it and paste it here.</li>
+    </ol>
+    <label>GitHub token<input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_..."></label>
+    <button id="saveToken">Connect</button>
+    <div class="status" id="setupStatus" role="status"></div>
+  </section>
+
+  <!-- Send a gift -->
+  <section class="card hide" id="send">
+    <h2>Send a gift</h2>
+    <div class="seg" role="group" aria-label="Send to">
+      <button type="button" id="toOne" aria-pressed="true">One player</button>
+      <button type="button" id="toAll" aria-pressed="false">Everyone</button>
+    </div>
+    <label id="pidWrap">Player ID <span class="muted" style="font-weight:400">(Settings → Player ID in their app)</span>
+      <input id="pid" class="id" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-1234">
+    </label>
+    <p class="muted hide" id="allNote" style="margin:0">Everyone includes people who install later, until you cancel the gift.</p>
+    <div class="row">
+      <label>Gold<input id="gold" type="number" inputmode="numeric" placeholder="0"></label>
+      <label>Cash<input id="cash" type="number" inputmode="numeric" placeholder="0"></label>
+      <label>Days of Pro<input id="pro" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+    </div>
+    <div class="row" aria-label="Quick amounts">
+      <button type="button" class="chip" data-add="gold" data-n="100">+100 Gold</button>
+      <button type="button" class="chip" data-add="gold" data-n="500">+500 Gold</button>
+      <button type="button" class="chip" data-add="cash" data-n="1000">+1,000 Cash</button>
+      <button type="button" class="chip" data-add="pro" data-n="7">+7 days Pro</button>
+      <button type="button" class="chip" data-add="pro" data-n="30">+30 days Pro</button>
+    </div>
+    <label>Message they see <span class="muted" style="font-weight:400">(optional)</span><input id="msg" maxlength="140" placeholder="Thanks for testing GETAWAY"></label>
+    <label>Note for you <span class="muted" style="font-weight:400">(only on this phone)</span><input id="note" maxlength="80" placeholder="Who this is, why"></label>
+    <p class="muted" style="margin:0">Use a minus number to take back Gold or Cash sent by mistake. The message is public in gifts.json, so leave names out of it.</p>
+    <button id="review">Review gift</button>
+    <div class="confirm hide" id="confirm">
+      <div id="confirmText"></div>
+      <div class="row"><button id="doSend">Send it</button><button class="ghost" id="cancelSend">Back</button></div>
+    </div>
+    <div class="status" id="sendStatus" role="status"></div>
+  </section>
+
+  <!-- Gifts sent -->
+  <section class="card hide" id="listCard">
+    <div class="row" style="align-items:center"><h2 style="flex:1 1 auto">Gifts sent</h2><button class="ghost" id="reload" style="flex:0 0 auto">Refresh</button></div>
+    <p class="muted" style="margin:0">Cancel stops a gift for players who haven't opened the app since you sent it. Anyone who already got it keeps it.</p>
+    <div id="list"></div>
+  </section>
+
+  <section class="card hide" id="more">
+    <h2>Looking someone up</h2>
+    <p class="muted" style="margin:0">Saves live on each phone, so this page can't show a player's balance. Once real payments are on, the same Player ID is their customer ID in <a href="https://app.revenuecat.com" target="_blank" rel="noopener">RevenueCat</a>, which shows their purchases.</p>
+    <button class="ghost" id="forget">Disconnect this browser</button>
+  </section>
+</main>
+
+<script>
+{
+  const REPO = 'AbyssalAbolitionist-creator/getaway-privacy';
+  const API = `https://api.github.com/repos/${REPO}/contents/gifts.json`;
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const fmt = (n) => Number(n).toLocaleString();
+  let token = store.get('getaway-admin-token', '');
+  let notes = store.get('getaway-admin-notes', {});
+  let gifts = [], sha = null, toAll = false, pending = null;
+
+  const show = (id, on) => $(id).classList.toggle('hide', !on);
+  const status = (id, text, kind) => { const el = $(id); el.textContent = text; el.className = 'status' + (kind ? ' ' + kind : ''); };
+
+  const b64encode = (str) => { const bytes = new TextEncoder().encode(str); let bin = ''; for (const b of bytes) bin += String.fromCharCode(b); return btoa(bin); };
+  const b64decode = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+  const headers = () => ({ Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
+
+  async function load() {
+    const res = await fetch(`${API}?ref=main&t=${Date.now()}`, { headers: headers(), cache: 'no-store' });
+    if (res.status === 404) { gifts = []; sha = null; return; }
+    if (res.status === 401 || res.status === 403) throw new Error('GitHub didn’t accept the token. Check that it can read and write getaway-privacy.');
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}. Try again.`);
+    const body = await res.json();
+    sha = body.sha;
+    const data = JSON.parse(b64decode(body.content) || '{}');
+    gifts = Array.isArray(data.gifts) ? data.gifts : [];
+  }
+
+  async function save(next, message) {
+    const content = b64encode(JSON.stringify({ gifts: next }, null, 2) + '\n');
+    const res = await fetch(API, { method: 'PUT', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ message, content, branch: 'main', ...(sha ? { sha } : {}) }) });
+    if (res.status === 409 || res.status === 422) return false; // changed elsewhere: reload and retry
+    if (res.status === 401 || res.status === 403) throw new Error('GitHub didn’t accept the token for saving. It needs Contents: Read and write.');
+    if (!res.ok) throw new Error(`Saving failed (GitHub ${res.status}). Try again.`);
+    sha = (await res.json()).content.sha;
+    gifts = next;
+    return true;
+  }
+
+  // Apply a change to the latest list, retrying once if someone else saved first.
+  async function change(fn, message) {
+    for (let i = 0; i < 2; i++) {
+      if (await save(fn(gifts), message)) return;
+      await load();
+    }
+    throw new Error('The gifts list kept changing. Refresh and try again.');
+  }
+
+  function render() {
+    const list = [...gifts].reverse();
+    $('list').innerHTML = list.length ? list.map((g) => {
+      const parts = [];
+      if (g.gold) parts.push(`<span class="${g.gold < 0 ? 'neg' : 'gold'}">${g.gold > 0 ? '+' : ''}${fmt(g.gold)} Gold</span>`);
+      if (g.cash) parts.push(`<span class="${g.cash < 0 ? 'neg' : 'cash'}">${g.cash > 0 ? '+' : ''}${fmt(g.cash)} Cash</span>`);
+      if (g.proDays) parts.push(`<span class="pro">${fmt(g.proDays)} days Pro</span>`);
+      const when = g.at ? new Date(g.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+      return `<div class="gift">
+        <div class="top"><span class="id" style="font-size:18px">${g.to === 'all' ? 'EVERYONE' : esc(g.to)}</span><span class="muted">${esc(when)}</span></div>
+        <div class="amts">${parts.join('') || '<span class="muted">Nothing</span>'}</div>
+        ${g.message ? `<div>“${esc(g.message)}”</div>` : ''}
+        ${notes[g.id] ? `<div class="muted">${esc(notes[g.id])}</div>` : ''}
+        <div><button class="ghost" data-cancel="${esc(g.id)}" style="min-height:36px;padding:6px 12px">Cancel</button></div>
+      </div>`;
+    }).join('') : '<p class="muted" style="margin:0">No gifts yet.</p>';
+  }
+
+  async function start() {
+    const on = !!token;
+    show('setup', !on); show('send', on); show('listCard', on); show('more', on);
+    if (!on) return;
+    $('list').innerHTML = '<p class="muted" style="margin:0">Loading…</p>';
+    try { await load(); render(); }
+    catch (e) { $('list').innerHTML = `<p class="status bad">${esc(e.message)}</p>`; }
+  }
+
+  // Player ID: letters and digits, shown as ABCD-1234.
+  const cleanId = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  $('pid').addEventListener('input', (e) => { const c = cleanId(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; });
+
+  const setTo = (all) => { toAll = all; $('toOne').setAttribute('aria-pressed', String(!all)); $('toAll').setAttribute('aria-pressed', String(all)); show('pidWrap', !all); show('allNote', all); show('confirm', false); };
+  $('toOne').addEventListener('click', () => setTo(false));
+  $('toAll').addEventListener('click', () => setTo(true));
+
+  document.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
+    const el = $(b.dataset.add); el.value = String((parseInt(el.value, 10) || 0) + Number(b.dataset.n)); show('confirm', false);
+  }));
+  ['gold', 'cash', 'pro', 'msg', 'pid'].forEach((id) => $(id).addEventListener('input', () => show('confirm', false)));
+
+  $('saveToken').addEventListener('click', async () => {
+    const t = $('token').value.trim();
+    if (!t) return status('setupStatus', 'Paste the token first.', 'bad');
+    token = t; status('setupStatus', 'Checking…');
+    try { await load(); store.set('getaway-admin-token', t); status('setupStatus', ''); $('token').value = ''; start(); }
+    catch (e) { token = ''; status('setupStatus', e.message, 'bad'); }
+  });
+
+  $('review').addEventListener('click', () => {
+    status('sendStatus', '');
+    const id = cleanId($('pid').value);
+    const gold = parseInt($('gold').value, 10) || 0, cash = parseInt($('cash').value, 10) || 0, proDays = Math.max(0, parseInt($('pro').value, 10) || 0);
+    if (!toAll && id.length !== 8) return status('sendStatus', 'Player IDs are 8 letters and numbers, like ABCD-1234.', 'bad');
+    if (!gold && !cash && !proDays) return status('sendStatus', 'Add some Gold, Cash or days of Pro.', 'bad');
+    if (Math.abs(gold) > 100000 || Math.abs(cash) > 1000000 || proDays > 3650) return status('sendStatus', 'That’s more than the app accepts (100,000 Gold, 1,000,000 Cash, 3,650 days).', 'bad');
+    const to = toAll ? 'all' : id.slice(0, 4) + '-' + id.slice(4);
+    pending = { id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), to, at: new Date().toISOString() };
+    if (gold) pending.gold = gold;
+    if (cash) pending.cash = cash;
+    if (proDays) pending.proDays = proDays;
+    const msg = $('msg').value.trim();
+    if (msg) pending.message = msg;
+    const what = [gold && `${gold > 0 ? '+' : ''}${fmt(gold)} Gold`, cash && `${cash > 0 ? '+' : ''}${fmt(cash)} Cash`, proDays && `${fmt(proDays)} days of Pro`].filter(Boolean).join(', ');
+    $('confirmText').innerHTML = `Send <b>${esc(what)}</b> to <b>${toAll ? 'everyone' : esc(to)}</b>?${msg ? `<br><span class="muted">They’ll see: “${esc(msg)}”</span>` : ''}`;
+    show('confirm', true);
+  });
+  $('cancelSend').addEventListener('click', () => show('confirm', false));
+
+  $('doSend').addEventListener('click', async () => {
+    if (!pending) return;
+    const gift = pending, note = $('note').value.trim();
+    $('doSend').disabled = true; status('sendStatus', 'Sending…');
+    try {
+      await change((list) => [...list, gift], `Gift to ${gift.to === 'all' ? 'everyone' : gift.to}`);
+      if (note) { notes[gift.id] = note; store.set('getaway-admin-notes', notes); }
+      ['gold', 'cash', 'pro', 'msg', 'note'].forEach((id) => ($(id).value = ''));
+      if (!toAll) $('pid').value = '';
+      show('confirm', false); pending = null; render();
+      status('sendStatus', 'Sent. It reaches them within a few minutes of their next app open.', 'good');
+    } catch (e) { status('sendStatus', e.message, 'bad'); }
+    $('doSend').disabled = false;
+  });
+
+  $('list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-cancel]');
+    if (!b) return;
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to cancel'; return; }
+    const id = b.dataset.cancel; b.disabled = true;
+    try { await change((list) => list.filter((g) => g.id !== id), 'Cancel a gift'); delete notes[id]; store.set('getaway-admin-notes', notes); render(); }
+    catch (err) { b.disabled = false; b.textContent = 'Cancel'; status('sendStatus', err.message, 'bad'); }
+  });
+
+  $('reload').addEventListener('click', start);
+  $('forget').addEventListener('click', () => { if ($('forget').dataset.armed !== '1') { $('forget').dataset.armed = '1'; $('forget').textContent = 'Tap again to disconnect'; return; } store.del('getaway-admin-token'); token = ''; $('forget').dataset.armed = ''; $('forget').textContent = 'Disconnect this browser'; start(); });
+
+  start();
+}
+</script>
+</body>
+</html>
