@@ -1,3 +1,11 @@
 {
-  "gifts": []
+  "gifts": [
+    {
+      "id": "gmxgbpep1asvd",
+      "to": "all",
+      "at": "2026-12-09T16:09:07.237Z",
+      "proDays": 30
+    }
+  ],
+  "devs": []
 }
