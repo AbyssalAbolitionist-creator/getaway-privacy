@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>GETAWAY form check</title>
+<!--
+  The GETAWAY app's camera form check. The app opens this page inside the app
+  and reads the body points it sends. The camera picture stays on the phone:
+  body tracking (MediaPipe Pose) runs right here, nothing is recorded, saved
+  or uploaded, and the only thing that leaves this page is the list of body
+  points, which goes to the app on the same phone.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  #wrap.mirror { transform: translate(-50%, -50%) scaleX(-1); }
+  video, canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  video { object-fit: fill; }
+  #status { position: absolute; left: 0; right: 0; top: 46%; text-align: center; color: #9BA1AB; font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 0 24px; }
+</style>
+</head>
+<body>
+<div id="wrap"><video id="video" playsinline muted autoplay></video><canvas id="canvas"></canvas></div>
+<div id="status">Starting the camera…</div>
+<script type="module">
+const VERSION = '0.10.35';
+const BUNDLE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/vision_bundle.mjs`;
+const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSION}/wasm`;
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const wrap = document.getElementById('wrap');
+const status = document.getElementById('status');
+const ctx = canvas.getContext('2d');
+
+const send = (msg) => {
+  const text = JSON.stringify(msg);
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(text);
+};
+const say = (text) => { status.textContent = text; status.style.display = text ? 'block' : 'none'; };
+
+// Lines between body points (MediaPipe Pose numbering).
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32]];
+const JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+
+let facing = 'user';
+let stream = null;
+let landmarker = null;
+let tint = '#FFFFFF';
+let tintUntil = 0;
+let lastVideoTime = -1;
+let lastSent = 0;
+
+function fit() {
+  const vw = video.videoWidth || 720, vh = video.videoHeight || 1280;
+  const scale = Math.min(window.innerWidth / vw, window.innerHeight / vh);
+  wrap.style.width = `${vw * scale}px`;
+  wrap.style.height = `${vh * scale}px`;
+  canvas.width = Math.round(vw * scale * devicePixelRatio);
+  canvas.height = Math.round(vh * scale * devicePixelRatio);
+}
+window.addEventListener('resize', fit);
+
+async function startCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } } });
+  video.srcObject = stream;
+  await video.play();
+  wrap.classList.toggle('mirror', facing === 'user');
+  await new Promise((r) => (video.readyState >= 2 ? r() : video.addEventListener('loadeddata', r, { once: true })));
+  fit();
+}
+
+async function loadTracker() {
+  const { FilesetResolver, PoseLandmarker } = await import(BUNDLE);
+  const files = await FilesetResolver.forVisionTasks(WASM);
+  const make = (delegate) => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 1 });
+  try {
+    return await make('GPU');
+  } catch (e) {
+    return await make('CPU');
+  }
+}
+
+function draw(points) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!points) return;
+  const w = canvas.width, h = canvas.height;
+  const color = performance.now() < tintUntil ? tint : '#FFFFFF';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(3, w / 120);
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.85;
+  for (const [a, b] of BONES) {
+    const p = points[a], q = points[b];
+    if ((p.visibility ?? 1) < 0.5 || (q.visibility ?? 1) < 0.5) continue;
+    ctx.beginPath();
+    ctx.moveTo(p.x * w, p.y * h);
+    ctx.lineTo(q.x * w, q.y * h);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#FFB020';
+  for (const i of JOINTS) {
+    const p = points[i];
+    if ((p.visibility ?? 1) < 0.5) continue;
+    ctx.beginPath();
+    ctx.arc(p.x * w, p.y * h, Math.max(4, w / 90), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const now = performance.now();
+  let result;
+  try {
+    result = landmarker.detectForVideo(video, now);
+  } catch (e) {
+    return;
+  }
+  const points = result.landmarks && result.landmarks[0];
+  draw(points);
+  if (now - lastSent < 45) return;
+  lastSent = now;
+  const aspect = (video.videoWidth || 1) / (video.videoHeight || 1);
+  const r = (v) => Math.round(v * 1000) / 1000;
+  send({ type: 'pose', t: now / 1000, lm: points ? points.map((p) => [r(p.x * aspect), r(p.y), r(p.visibility ?? 1)]) : null });
+}
+
+// The app calls these.
+window.formCheck = {
+  async flip() {
+    facing = facing === 'user' ? 'environment' : 'user';
+    try {
+      await startCamera();
+      send({ type: 'facing', facing });
+    } catch (e) {
+      send({ type: 'error', message: 'That camera is not available.' });
+    }
+  },
+  tint(color) {
+    tint = color;
+    tintUntil = performance.now() + 600;
+  },
+  stop() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+  },
+};
+window.addEventListener('pagehide', () => window.formCheck.stop());
+
+(async () => {
+  try {
+    await startCamera();
+  } catch (e) {
+    say('The camera is off for GETAWAY. Turn it on in your phone settings.');
+    send({ type: 'error', message: 'camera', detail: String(e && e.name) });
+    return;
+  }
+  say('Loading body tracking…');
+  try {
+    landmarker = await loadTracker();
+  } catch (e) {
+    say('Body tracking could not load. Check your connection and try again.');
+    send({ type: 'error', message: 'tracker', detail: String(e && e.message) });
+    return;
+  }
+  say('');
+  send({ type: 'ready', facing });
+  loop();
+})();
+</script>
+</body>
+</html>
